@@ -1,0 +1,30 @@
+# Зависимости
+node_modules/
+
+# Секреты и окружение (шаблон .env.example коммитим)
+.env
+.env.*
+!.env.example
+
+# Сборка
+dist/
+build/
+coverage/
+
+# Логи
+*.log
+npm-debug.log*
+
+# Кэш
+.cache/
+.vite/
+*.tsbuildinfo
+
+# Редакторы и IDE
+.idea/
+.vscode/
+*.swp
+
+# Системные файлы
+.DS_Store
+Thumbs.db
