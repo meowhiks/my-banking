@@ -6,13 +6,13 @@ export type InjectableRole = 'component' | 'repository';
 
 export type Constructor<T = any> = new (...args: any[]) => T;
 
-/** Concrete or abstract class constructor (for instanceof / inheritance checks). */
+/** Конструктор конкретного или abstract-класса (для instanceof / проверки наследования). */
 export type ClassType<T = any> = abstract new (...args: any[]) => T;
 
 /**
- * Marks a class for dependency injection and component scanning.
- * Use for services, route configurers (optional), and other injectables.
- * Exception controllers are picked up by inheritance and do not need this.
+ * Помечает класс для DI и сканирования компонентов.
+ * Для сервисов, route configurers (опционально) и прочих injectables.
+ * Exception-контроллеры подхватываются по наследованию — этот декоратор им не нужен.
  */
 export function Component(): ClassDecorator {
     return (target) => {
@@ -25,8 +25,8 @@ export function Component(): ClassDecorator {
 }
 
 /**
- * Marks a data-access class. Methods may be abstract and annotated with `@Query`;
- * the framework creates a proxy instance (no method bodies required).
+ * Помечает класс доступа к данным. Методы могут быть abstract и с `@Query`;
+ * фреймворк создаёт proxy-инстанс (тела методов не обязательны).
  */
 export function Repository(): ClassDecorator {
     return (target) => {

@@ -1,9 +1,9 @@
 import { EndpointRegistry } from './EndpointRegistry.js';
 
 /**
- * Base class for registering HTTP routes outside the application entrypoint.
- * Export a subclass — the scanner registers it by inheritance (`@Component` optional).
- * Use constructor injection for services/repositories as usual.
+ * Базовый класс для регистрации HTTP-маршрутов вне entrypoint приложения.
+ * Экспортируйте наследника — сканер подхватит его по наследованию (`@Component` опционален).
+ * Сервисы/репозитории внедряйте через конструктор как обычно.
  *
  * @example
  * export class ApiRoutes extends RouteConfigurer {
