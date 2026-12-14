@@ -1,0 +1,112 @@
+import 'reflect-metadata';
+import { Request } from './Request.js';
+import { ResponseEntity } from './ResponseEntity.js';
+
+export const EXCEPTION_HANDLERS_KEY = Symbol('framework:exception-handlers');
+
+export type ErrorClass = new (...args: any[]) => Error;
+
+export interface ExceptionHandlerMeta {
+    errorType: ErrorClass;
+    methodName: string | symbol;
+}
+
+export type ExceptionHandlerFn = (
+    error: Error,
+    request: Request
+) => ResponseEntity | Promise<ResponseEntity>;
+
+/**
+ * Base class for global exception handlers.
+ * Export a subclass from your app — the scanner registers it by inheritance
+ * (no `@Component` required). Constructor injection still works if dependencies
+ * are registered components/repositories.
+ */
+export abstract class ExceptionController {}
+
+/**
+ * Marks a method as a handler for a specific error type.
+ * The most specific matching handler is chosen at runtime.
+ */
+export function ExceptionHandler(errorType: ErrorClass): MethodDecorator {
+    return (target, propertyKey, _descriptor) => {
+        const handlers: ExceptionHandlerMeta[] =
+            Reflect.getMetadata(EXCEPTION_HANDLERS_KEY, target) ?? [];
+
+        handlers.push({ errorType, methodName: propertyKey });
+        Reflect.defineMetadata(EXCEPTION_HANDLERS_KEY, handlers, target);
+    };
+}
+
+interface BoundExceptionHandler {
+    errorType: ErrorClass;
+    instance: object;
+    methodName: string | symbol;
+}
+
+export class ExceptionResolver {
+    private readonly handlers: BoundExceptionHandler[] = [];
+
+    public register(controller: ExceptionController): void {
+        const proto = Object.getPrototypeOf(controller);
+        const metas: ExceptionHandlerMeta[] =
+            Reflect.getMetadata(EXCEPTION_HANDLERS_KEY, proto) ?? [];
+
+        for (const meta of metas) {
+            this.handlers.push({
+                errorType: meta.errorType,
+                instance: controller,
+                methodName: meta.methodName,
+            });
+        }
+    }
+
+    public async resolve(
+        error: unknown,
+        request: Request
+    ): Promise<ResponseEntity | null> {
+        if (!(error instanceof Error)) {
+            return null;
+        }
+
+        let best: BoundExceptionHandler | null = null;
+        let bestDistance = Number.POSITIVE_INFINITY;
+
+        for (const handler of this.handlers) {
+            if (!(error instanceof handler.errorType)) {
+                continue;
+            }
+
+            const distance = prototypeDistance(error, handler.errorType);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = handler;
+            }
+        }
+
+        if (!best) {
+            return null;
+        }
+
+        const method = (
+            best.instance as Record<string | symbol, ExceptionHandlerFn>
+        )[best.methodName];
+
+        return await method.call(best.instance, error, request);
+    }
+}
+
+function prototypeDistance(error: Error, errorType: ErrorClass): number {
+    let distance = 0;
+    let current: object | null = Object.getPrototypeOf(error);
+
+    while (current && current !== Object.prototype) {
+        if (current === errorType.prototype) {
+            return distance;
+        }
+        distance += 1;
+        current = Object.getPrototypeOf(current);
+    }
+
+    return distance;
+}

@@ -1,0 +1,30 @@
+{
+  "compilerOptions": {
+    /* Base compile settings */
+    "target": "ES2022",
+    "lib": ["ES2022"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+
+    /* Папки исходников и сборки */
+    "rootDir": "./src",
+    "outDir": "./dist",
+
+    /* Генерация .d.ts файлов, чтобы сервер видел типы и автодополнение */
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+
+    /* Обязательно для DI и декораторов */
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+
+    /* Строгая проверка типов и совместимость */
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
