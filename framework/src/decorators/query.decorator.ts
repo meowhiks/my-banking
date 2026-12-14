@@ -4,7 +4,7 @@ export const QUERY_KEY = Symbol('framework:query');
 export const QUERY_METHODS_KEY = Symbol('framework:query-methods');
 
 export interface QueryOptions {
-    /** When true, return a single object or null; otherwise return an array of objects */
+    /** Если true — один объект или null; иначе массив объектов */
     single?: boolean;
 }
 
@@ -14,13 +14,14 @@ export interface QueryMetadata {
 }
 
 /**
- * Declares SQL for a repository member.
- * Prefer property signatures on abstract repositories (TS disallows decorators on abstract methods):
+ * Задаёт SQL для члена репозитория.
+ * Для abstract-репозиториев лучше property-сигнатуры
+ * (TS запрещает декораторы на abstract-методах):
  *
  *   @Query('SELECT * FROM users WHERE id = :id', { single: true })
  *   abstract findById: (id: number) => Promise<UserRow | null>;
  *
- * Also works as a method decorator on concrete methods.
+ * На обычных методах тоже работает как method decorator.
  */
 export function Query(
     sql: string,

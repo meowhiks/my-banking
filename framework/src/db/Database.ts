@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { DatabaseConfig } from '../types/config.types.js';
+import { TransactionContext } from './TransactionContext.js';
 
 const { Pool } = pg;
 
@@ -31,10 +32,23 @@ export class Database {
         }
     }
 
+    public async acquireClient(): Promise<pg.PoolClient> {
+        if (!this.pool) {
+            throw new Error('[Framework] Database is not connected');
+        }
+        return this.pool.connect();
+    }
+
     public async query<T = Record<string, unknown>>(
         sql: string,
         params: unknown[] = []
     ): Promise<T[]> {
+        const txClient = TransactionContext.client();
+        if (txClient) {
+            const result = await txClient.query(sql, params);
+            return result.rows as T[];
+        }
+
         if (!this.pool) {
             throw new Error('[Framework] Database is not connected');
         }
@@ -57,5 +71,16 @@ export class Database {
 
     public isConnected(): boolean {
         return this.pool !== null;
+    }
+
+    /** Лёгкий ping для readiness. */
+    public async ping(): Promise<boolean> {
+        if (!this.pool) return false;
+        try {
+            await this.pool.query('SELECT 1');
+            return true;
+        } catch {
+            return false;
+        }
     }
 }

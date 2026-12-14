@@ -34,8 +34,8 @@ export class Router {
     }
 
     /**
-     * Finds a matching route, runs the handler, and returns its ResponseEntity.
-     * Returns null when no route matches.
+     * Ищет подходящий маршрут, вызывает хендлер и возвращает его ResponseEntity.
+     * Если маршрут не найден — возвращает null.
      */
     public async handle(req: Request): Promise<ResponseEntity | null> {
         for (const route of this.compiled) {

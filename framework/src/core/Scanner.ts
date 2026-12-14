@@ -41,7 +41,7 @@ export class Scanner {
 
                 if (!isCodeFile) continue;
 
-                // Skip the process entrypoint to avoid re-running start()
+                // Пропускаем entrypoint процесса, чтобы не вызвать start() повторно
                 if (entryPoint && path.resolve(fullPath) === entryPoint) {
                     continue;
                 }
@@ -59,9 +59,9 @@ export class Scanner {
     }
 
     /**
-     * Registers:
-     * - classes with @Component / @Repository
-     * - subclasses of RouteConfigurer / ExceptionController (no decorator required)
+     * Регистрирует:
+     * - классы с @Component / @Repository
+     * - наследников RouteConfigurer / ExceptionController (декоратор не обязателен)
      */
     private static shouldRegister(exportedItem: unknown): boolean {
         if (typeof exportedItem !== 'function') {

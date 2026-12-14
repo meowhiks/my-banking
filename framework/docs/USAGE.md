@@ -179,7 +179,7 @@ export class ApiRoutes extends RouteConfigurer {
 ```
 
 Методы: `get` / `post` / `put` / `patch` / `delete`.  
-Параметры пути: `/users/:id` → `req.params.id`.
+Параметры пути: `/users/:id` попадает в `req.params.id`.
 
 Хендлер **возвращает** `ResponseEntity`; фреймворк сам отправляет ответ клиенту.
 
@@ -242,7 +242,7 @@ await this.users.findById(1);
 Параметры SQL: `:name` в запросе; значения уходят в драйвер отдельно (защита от SQL-инъекций).  
 Порядок аргументов при вызове должен соответствовать порядку `:params` в SQL.
 
-`{ single: true }` → один объект или `null`; иначе массив.
+`{ single: true }` — один объект или `null`; иначе массив.
 
 Ошибки SQL пишутся в лог и пробрасываются (можно перехватить в `ExceptionController`).
 
@@ -267,7 +267,7 @@ export class AppExceptionController extends ExceptionController {
 
 В маршруте: `throw new NotFoundError('...')`.
 
-Если подходящего handler нет → клиенту `500` с сообщением ошибки.
+Если подходящего handler нет — клиенту `500` с сообщением ошибки.
 
 ---
 
@@ -294,7 +294,7 @@ backend/
 
 1. `framework` собран  
 2. Есть `application.json`  
-3. `main` → `extends Framework` → `start()`  
+3. `main` extends `Framework`, вызываете `start()`
 4. Есть `RouteConfigurer` с маршрутами  
 5. Сервисы — `@Component`, репозитории — `@Repository` + abstract `@Query`  
 6. При БД — `db.status: "enable"` и доступный PostgreSQL  

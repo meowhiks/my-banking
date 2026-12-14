@@ -1,5 +1,5 @@
 /**
- * Extracts named parameter names (:id, :name) in order of first appearance.
+ * Достаёт имена именованных параметров (:id, :name) в порядке первого появления.
  */
 export function extractNamedParams(sql: string): string[] {
     const matches = sql.match(/:([a-zA-Z_][a-zA-Z0-9_]*)/g) ?? [];
@@ -18,8 +18,8 @@ export function extractNamedParams(sql: string): string[] {
 }
 
 /**
- * Converts SQL with :named parameters into PostgreSQL $1, $2, ...
- * Values are passed only via the params array — never concatenated into SQL.
+ * Переводит SQL с параметрами :name в PostgreSQL-вид $1, $2, ...
+ * Значения передаются только через массив params — в SQL их не конкатенируем.
  */
 export function toPositionalSql(
     sql: string,
@@ -47,7 +47,8 @@ export function toPositionalSql(
 }
 
 /**
- * Reads method parameter names from the function source (for :named → args binding).
+ * Читает имена параметров метода из исходника функции
+ * (чтобы связать :name в SQL с аргументами вызова).
  */
 export function getFunctionParamNames(fn: Function): string[] {
     const source = fn

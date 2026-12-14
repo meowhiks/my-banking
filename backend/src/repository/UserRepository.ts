@@ -7,12 +7,12 @@ export interface UserRow {
 }
 
 /**
- * Abstract repository: no method bodies.
- * Framework creates a proxy instance; call methods on the injected instance
- * (e.g. `this.users.findById(1)`), not on the class itself.
+ * Abstract-репозиторий: без тел методов.
+ * Фреймворк создаёт proxy-инстанс; вызывайте методы у внедрённого экземпляра
+ * (например `this.users.findById(1)`), а не у самого класса.
  *
- * Note: TypeScript forbids decorators on abstract methods, so @Query is applied
- * to abstract property signatures instead.
+ * Важно: TypeScript запрещает декораторы на abstract-методах,
+ * поэтому @Query вешается на abstract property-сигнатуры.
  */
 @Repository()
 export abstract class UserRepository {

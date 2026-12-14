@@ -13,12 +13,12 @@ import {
 } from './query.utils.js';
 
 /**
- * Creates repository proxies and binds `@Query` methods.
- * Call methods on the injected instance, not on the abstract class itself.
+ * Создаёт proxy репозиториев и биндит методы с `@Query`.
+ * Вызывайте методы у внедрённого экземпляра, а не у abstract-класса.
  */
 export class RepositoryBinder {
     /**
-     * Builds a proxy for an (often abstract) repository class without calling `new`.
+     * Собирает proxy для (часто abstract) класса репозитория без вызова `new`.
      */
     public static createInstance(
         RepoClass: ClassType,
@@ -110,7 +110,7 @@ export class RepositoryBinder {
             return fromMeta;
         }
 
-        // Fallback for older shapes: scan own property names
+        // Запасной вариант для старых форм: сканируем собственные имена свойств
         const names: Array<string | symbol> = [];
         let current: object | null = proto;
         while (current && current !== Object.prototype) {

@@ -1,5 +1,7 @@
 {
   "port": 3000,
+  "bodyLimitBytes": 1048576,
+  "shutdownDrainMs": 10000,
   "db": {
     "status": "disable",
     "host": "localhost",
@@ -7,5 +9,21 @@
     "database": "banking",
     "user": "postgres",
     "password": "root"
+  },
+  "cors": {
+    "origins": ["http://localhost:5173"],
+    "credentials": true
+  },
+  "http": {
+    "headersTimeoutMs": 60000,
+    "requestTimeoutMs": 120000,
+    "keepAliveTimeoutMs": 65000
+  },
+  "logging": {
+    "level": "info",
+    "json": true
+  },
+  "security": {
+    "trustProxy": false
   }
 }

@@ -13,10 +13,7 @@ export class ApiRoutes extends RouteConfigurer {
     }
 
     configure(registry: EndpointRegistry): void {
-        registry.get('/health', async (_req: Request) => {
-            return ResponseEntity.json({ status: 'ok' });
-        });
-
+        // /health/live и /health/ready регистрирует framework
         registry.get('/users', async (_req: Request) => {
             return ResponseEntity.json(await this.users.findAll());
         });
