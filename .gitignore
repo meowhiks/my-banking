@@ -9,6 +9,7 @@ node_modules/
 # Сборка
 dist/
 build/
+.next/
 coverage/
 
 # Логи
