@@ -21,7 +21,7 @@ framework/src/
   db/
     Database.ts                 # pg Pool, логи ошибок
     RepositoryBinder.ts         # proxy репозиториев
-    query.utils.ts              # :named → $1..$n
+    query.utils.ts              # :named в $1..$n
   http/
     Request.ts
     ResponseEntity.ts
@@ -40,27 +40,27 @@ framework/src/
 1. `ConfigLoader.load` — корень по `package.json`, чтение `application.json`, merge с overrides конструктора  
 2. `Scanner.scanDirectory` — регистрация в `Container`  
 3. Если `db.status === 'enable'`:
-   - `Database.connect` (ошибка → log + throw → **listen не вызывается**)
+   - `Database.connect` (ошибка: log + throw, **listen не вызывается**)
    - `registerInstance(Database)`
-   - для каждого `@Repository`: `RepositoryBinder.createInstance` → `registerInstance` (proxy, без `new`)  
-4. `registerExceptionControllers` — `instanceof ExceptionController` → `ExceptionResolver`  
-5. `registerEndpoints` — `instanceof RouteConfigurer` → `configure` → `Router`  
+   - для каждого `@Repository`: `RepositoryBinder.createInstance`, затем `registerInstance` (proxy, без `new`)  
+4. `registerExceptionControllers` — `instanceof ExceptionController`, регистрация в `ExceptionResolver`  
+5. `registerEndpoints` — `instanceof RouteConfigurer`, `configure`, сборка `Router`
 6. `http.createServer` + `listen`
 
 Запрос:
 
 ```text
 IncomingMessage
-  → Request.from
-  → Router.handle → ResponseEntity | null
-  → 404, если null
-  → response.commit(ServerResponse)
+  Request.from
+  Router.handle (ResponseEntity | null)
+  404, если null
+  response.commit(ServerResponse)
 
 catch:
-  → log
-  → ExceptionResolver.resolve
-  → иначе 500 + message
-  → commit
+  log
+  ExceptionResolver.resolve
+  иначе 500 + message
+  commit
 ```
 
 ---
@@ -71,8 +71,8 @@ catch:
 
 - Подъём от startDir до каталога с `package.json`
 - Файл: `application.json`
-- Нет файла → `{}` + defaults в `Framework.mergeConfig`
-- Битый JSON → throw на старте
+- Нет файла — `{}` + defaults в `Framework.mergeConfig`
+- Битый JSON — throw на старте
 
 ---
 
@@ -98,7 +98,7 @@ catch:
 
 - `providers` / `instances` / `resolving`
 - `resolve`: если инстанс есть — вернуть; если тип уже в `resolving` — **throw** `Circular dependency detected: A -> B -> A` (без null-заглушек и поздней подстановки полей)
-- иначе: `design:paramtypes` → рекурсивный `resolve` → `new Class(...deps)` → в `instances`
+- иначе: `design:paramtypes`, рекурсивный `resolve`, `new Class(...deps)`, кладём в `instances`
 - Репозитории заранее кладутся через `registerInstance` (proxy), `new` по abstract class не вызывается
 
 `@Service` / `@Controller` удалены. Роли metadata: только `component` | `repository`.
@@ -115,7 +115,7 @@ catch:
 - пишет SQL metadata и имя члена в `QUERY_METHODS_KEY`
 - `createInstance`: `Object.create(RepoClass.prototype)` + bind методов
 - Вызов идёт по **инстансу** (proxy), внедрённому в сервис: `this.users.findById(1)`, не `UserRepository.findById`
-- SQL: `:name` → `$n`, values отдельно в `pg` (анти-инъекция)
+- SQL: `:name` в `$n`, values отдельно в `pg` (анти-инъекция)
 - Ошибка query: `console.error` + rethrow
 
 [`db/Database.ts`](../src/db/Database.ts): connect/query логируют ошибки; connect при неудаче обнуляет pool и бросает дальше.
@@ -143,7 +143,7 @@ catch:
 - `ExceptionController` — маркерный base
 - `@ExceptionHandler(ErrorClass)` — metadata на методе
 - `ExceptionResolver` — выбор наиболее специфичного `instanceof`, вызов handler
-- Нет match → Framework отдаёт 500
+- Нет match — Framework отдаёт 500
 
 Зачем раньше хотели `@Component`: только чтобы Scanner зарегистрировал класс. Теперь Scanner смотрит на `extends ExceptionController` — декоратор не нужен. Если у controller появятся зависимости в конструкторе, они резолвятся обычным DI (зависимости должны быть `@Component` / `@Repository`).
 

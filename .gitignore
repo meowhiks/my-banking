@@ -9,6 +9,7 @@ node_modules/
 # Сборка
 dist/
 build/
+.next/
 coverage/
 
 # Логи
@@ -31,3 +32,4 @@ Thumbs.db
 
 # Просто так
 .cursor
+graphify/

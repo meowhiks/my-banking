@@ -17,16 +17,16 @@ export type ExceptionHandlerFn = (
 ) => ResponseEntity | Promise<ResponseEntity>;
 
 /**
- * Base class for global exception handlers.
- * Export a subclass from your app — the scanner registers it by inheritance
- * (no `@Component` required). Constructor injection still works if dependencies
- * are registered components/repositories.
+ * Базовый класс для глобальных обработчиков исключений.
+ * Экспортируйте наследника из приложения — сканер подхватит его по наследованию
+ * (`@Component` не нужен). Внедрение через конструктор работает, если зависимости
+ * зарегистрированы как components/repositories.
  */
 export abstract class ExceptionController {}
 
 /**
- * Marks a method as a handler for a specific error type.
- * The most specific matching handler is chosen at runtime.
+ * Помечает метод как обработчик конкретного типа ошибки.
+ * В рантайме выбирается наиболее специфичный подходящий handler.
  */
 export function ExceptionHandler(errorType: ErrorClass): MethodDecorator {
     return (target, propertyKey, _descriptor) => {
