@@ -10,7 +10,8 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/main.js",
-    "dev": "tsx watch src/main.ts"
+    "dev": "tsx watch src/main.ts",
+    "test": "tsx src/test-runner.ts"
   },
   "dependencies": {
     "framework": "file:../framework",

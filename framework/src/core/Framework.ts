@@ -35,6 +35,9 @@ import {
 import { registerHealthRoutes } from '../health/HealthRoutes.js';
 import { Logger } from '../observability/Logger.js';
 import { ClassType } from '../decorators/di.decorators.js';
+import { AuthenticationProvider } from '../http/AuthenticationProvider.js';
+import { ApplicationContext } from '../http/Application.js';
+import { TestRunner } from '../testing/TestRunner.js';
 
 export abstract class Framework {
     protected container = new Container();
@@ -44,6 +47,7 @@ export abstract class Framework {
     protected logger: Logger;
     private router = new Router();
     private exceptionResolver = new ExceptionResolver();
+    private authenticationProvider: AuthenticationProvider | null = null;
     private middlewares: Middleware[] = [];
     private guards: Guard[] = [];
     private interceptors: Interceptor[] = [];
@@ -51,6 +55,7 @@ export abstract class Framework {
     private acceptingTraffic = true;
     private live = true;
     private activeRequests = 0;
+    private bootstrapped = false;
 
     constructor(configOverrides: FrameworkConfig = {}) {
         const fromFile = ConfigLoader.load(this.resolveStartDir());
@@ -77,33 +82,9 @@ export abstract class Framework {
     }
 
     public async start(): Promise<void> {
-        const rootDir = this.resolveStartDir();
-        this.logger.info('Scanning components', { rootDir });
-
-        await Scanner.scanDirectory(rootDir, this.container);
-
-        if (this.config.db?.status === 'enable') {
-            await this.database.connect(this.config.db);
-            this.container.registerInstance(Database, this.database);
-            this.transactionManager = new TransactionManager(this.database);
-            this.container.registerInstance(
-                TransactionManager,
-                this.transactionManager
-            );
-            bindTransactionManager(this.transactionManager);
-
-            for (const RepoClass of this.container.getByRole('repository')) {
-                const proxy = RepositoryBinder.createInstance(
-                    RepoClass,
-                    this.database
-                );
-                this.container.registerInstance(RepoClass, proxy);
-            }
-        } else {
-            this.logger.info('Database disabled', { status: 'disable' });
-        }
-
+        await this.bootstrap();
         this.registerExceptionControllers();
+        this.registerAuthenticationProvider();
         this.registerEndpoints();
 
         const server = http.createServer((incoming, outgoing) => {
@@ -120,7 +101,6 @@ export abstract class Framework {
         server.headersTimeout = headersTimeout;
         server.requestTimeout = requestTimeout;
         server.keepAliveTimeout = keepAliveTimeout;
-        // keepAlive должен переживать idle timeout типичного LB (~60s)
         if (keepAliveTimeout <= 60_000) {
             this.logger.warn(
                 'keepAliveTimeoutMs should exceed load balancer idle timeout',
@@ -132,15 +112,89 @@ export abstract class Framework {
         this.installSignalHandlers();
 
         await new Promise<void>((resolve, reject) => {
-            server.once('error', reject);
+            const onError = (error: NodeJS.ErrnoException) => {
+                if (error.code === 'EADDRINUSE') {
+                    this.logger.error('Port already in use (EADDRINUSE)', {
+                        port: this.config.port,
+                    });
+                } else {
+                    this.logger.error('HTTP server error', {
+                        message: error.message,
+                        code: error.code,
+                    });
+                }
+                reject(error);
+            };
+            server.once('error', onError);
             server.listen(this.config.port, () => {
-                server.off('error', reject);
+                server.off('error', onError);
                 this.logger.info('Server listening', {
                     port: this.config.port,
                 });
                 resolve();
             });
+        }).catch(() => {
+            process.exit(1);
         });
+    }
+
+    /** Runs @Test methods; does not start HTTP. Returns exit code. */
+    public async runTests(): Promise<number> {
+        await this.bootstrap();
+        try {
+            return await TestRunner.run(this.container);
+        } finally {
+            await this.database.close();
+        }
+    }
+
+    private async bootstrap(): Promise<void> {
+        if (this.bootstrapped) return;
+
+        const rootDir = this.resolveStartDir();
+        this.logger.info('Scanning components', { rootDir });
+        await Scanner.scanDirectory(rootDir, this.container);
+
+        const repositories = this.container.getByRole('repository');
+
+        if (this.config.db?.status === 'enable') {
+            await this.database.connect(this.config.db);
+            this.container.registerInstance(Database, this.database);
+
+            if (this.database.getDialect() === 'postgres') {
+                this.transactionManager = new TransactionManager(this.database);
+                this.container.registerInstance(
+                    TransactionManager,
+                    this.transactionManager
+                );
+                bindTransactionManager(this.transactionManager);
+            }
+
+            for (const RepoClass of repositories) {
+                const proxy = RepositoryBinder.createInstance(
+                    RepoClass,
+                    this.database
+                );
+                this.container.registerInstance(RepoClass, proxy);
+            }
+        } else {
+            this.logger.info('Database disabled', { status: 'disable' });
+            if (repositories.length > 0) {
+                const names = repositories.map((r) => r.name).join(', ');
+                this.logger.warn(
+                    'Database is disabled but repository class(es) are present; @Query methods will not work until db.status is enable',
+                    { repositories: names }
+                );
+                for (const RepoClass of repositories) {
+                    this.container.registerInstance(
+                        RepoClass,
+                        RepositoryBinder.createDisabledInstance(RepoClass)
+                    );
+                }
+            }
+        }
+
+        this.bootstrapped = true;
     }
 
     public async stop(): Promise<void> {
@@ -179,35 +233,54 @@ export abstract class Framework {
                     return;
                 }
 
-                const response = await runPipeline({
-                    req: request,
-                    middlewares: this.middlewares,
-                    guards: this.guards,
-                    interceptors: this.interceptors,
-                    handler: async () => {
-                        const handled = await this.router.handle(request!);
-                        return (
-                            handled ??
-                            problemResponse(
-                                404,
-                                'NOT_FOUND',
-                                'Not Found',
-                                `No route for ${request!.method} ${request!.path}`
-                            )
-                        );
-                    },
-                });
+                const response = await ApplicationContext.run(
+                    { ...request.cookies },
+                    async () => {
+                        if (this.authenticationProvider) {
+                            await this.authenticationProvider.authenticate(
+                                request!
+                            );
+                        }
+
+                        return runPipeline({
+                            req: request!,
+                            middlewares: this.middlewares,
+                            guards: this.guards,
+                            interceptors: this.interceptors,
+                            handler: async () => {
+                                const handled = await this.router.handle(
+                                    request!
+                                );
+                                return (
+                                    handled ??
+                                    problemResponse(
+                                        404,
+                                        'NOT_FOUND',
+                                        'Not Found',
+                                        `No route for ${request!.method} ${request!.path}`
+                                    )
+                                );
+                            },
+                        });
+                    }
+                );
 
                 applyCors(request, response, this.config.cors);
                 response.setHeader('X-Request-Id', store.requestId);
                 response.commit(outgoing);
 
+                const durationMs = Date.now() - store.startedAt;
                 log.info('request completed', {
                     method: request.method,
                     path: request.path,
                     status: response.getStatus(),
-                    durationMs: Date.now() - store.startedAt,
+                    durationMs,
                 });
+                if (this.config.logging?.requests) {
+                    console.log(
+                        `[Framework] ${request.method} ${request.path} ${response.getStatus()} ${durationMs}ms`
+                    );
+                }
             } catch (error) {
                 log.error('request failed', {
                     method: request?.method,
@@ -270,17 +343,18 @@ export abstract class Framework {
                     return { ready: true, status: 'ok' as const };
                 }
                 const ok = await this.database.ping();
+                const engine = this.database.getDialect();
                 if (!ok) {
                     return {
                         ready: false,
                         status: 'not_ready' as const,
-                        details: { postgres: 'down' },
+                        details: { [engine]: 'down' },
                     };
                 }
                 return {
                     ready: true,
                     status: 'ok' as const,
-                    details: { postgres: 'up' },
+                    details: { [engine]: 'up' },
                 };
             },
         });
@@ -318,6 +392,33 @@ export abstract class Framework {
         }
 
         this.logger.info('Registered exception controllers', { count });
+    }
+
+    private registerAuthenticationProvider(): void {
+        const providers: ClassType[] = [];
+        for (const provider of this.container.getProviders()) {
+            if (this.isSubclassOf(provider, AuthenticationProvider)) {
+                providers.push(provider);
+            }
+        }
+
+        if (providers.length > 1) {
+            const names = providers.map((p) => p.name).join(', ');
+            throw new Error(
+                `[Framework] Expected at most one AuthenticationProvider, found ${providers.length}: ${names}`
+            );
+        }
+
+        if (providers.length === 1) {
+            this.authenticationProvider = this.container.resolve(
+                providers[0]
+            ) as AuthenticationProvider;
+            this.logger.info('Authentication provider registered', {
+                name: providers[0].name,
+            });
+        } else {
+            this.logger.info('No AuthenticationProvider registered');
+        }
     }
 
     private isSubclassOf(provider: ClassType, base: ClassType): boolean {
@@ -384,6 +485,7 @@ export abstract class Framework {
                 overrides.shutdownDrainMs ?? fromFile.shutdownDrainMs ?? 10_000,
             db: {
                 status: overrides.db?.status ?? fromFile.db?.status ?? 'disable',
+                type: overrides.db?.type ?? fromFile.db?.type ?? 'postgres',
                 host: overrides.db?.host ?? fromFile.db?.host ?? 'localhost',
                 port: overrides.db?.port ?? fromFile.db?.port ?? 5432,
                 database:
@@ -393,6 +495,10 @@ export abstract class Framework {
                 user: overrides.db?.user ?? fromFile.db?.user ?? 'postgres',
                 password:
                     overrides.db?.password ?? fromFile.db?.password ?? '',
+                path:
+                    overrides.db?.path ??
+                    fromFile.db?.path ??
+                    './data/app.sqlite',
             },
             cors: {
                 origins: overrides.cors?.origins ?? fromFile.cors?.origins ?? [],
@@ -424,6 +530,10 @@ export abstract class Framework {
                 level:
                     overrides.logging?.level ?? fromFile.logging?.level ?? 'info',
                 json: overrides.logging?.json ?? fromFile.logging?.json ?? true,
+                requests:
+                    overrides.logging?.requests ??
+                    fromFile.logging?.requests ??
+                    false,
             },
             security: {
                 trustProxy:

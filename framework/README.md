@@ -1,28 +1,27 @@
 # Framework
 
-Лёгкий TypeScript-фреймворк для backend: DI, конфиг, PostgreSQL `@Query`, HTTP через `RouteConfigurer`, обработка ошибок через `ExceptionController`.
-
-Клиент работает с сервером через HTTP; запросы и ответы проходят через фреймворк (`Request` / `ResponseEntity`).
+Лёгкий TypeScript-фреймворк для backend: DI, профили конфига, PostgreSQL/SQLite `@Query`, HTTP (`RouteConfigurer`), auth (`AuthenticationProvider`), контекст `Application`, куки, исключения, **`runTests()` + `@Test`**, лог запросов, graceful shutdown.
 
 ## Документация
 
 | Документ | Для кого |
 | --- | --- |
-| [docs/USAGE.md](./docs/USAGE.md) | Разработчик сервера: установка, конфиг, БД, маршруты, ошибки, DI, Request/ResponseEntity |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Автор фреймворка: где и как всё реализовано внутри |
+| [docs/USAGE.md](./docs/USAGE.md) | Разработчик сервера |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Автор фреймворка |
 
-## Быстрый старт
+## Новое (кратко)
 
-```bash
-npm install && npm run build
-```
-
-В приложении: `application.json`, класс `extends Framework`, `start()`, маршруты в `RouteConfigurer`, репозитории — `@Repository` + abstract `@Query`.
+- **Тесты:** `runTests()`, декораторы `@Test` / `@BeforeEach` / `@AfterEach` (отдельно от `start()`)
+- **Профили:** `application-{profile}.json` через `FRAMEWORK_PROFILE` или `NODE_ENV=test`
+- **Лог запросов:** `logging.requests`
+- **SQLite:** `db.type: "sqlite"`, `db.path`
+- **Auth / куки / Application.user.jwt**
+- **Shutdown** и сообщение при занятом порте (`EADDRINUSE`)
+- При выключенной БД репозитории получают заглушки с явной ошибкой
 
 ## Сборка
 
 ```bash
+npm install
 npm run build
 ```
-
-Артефакты в `dist/`.

@@ -5,9 +5,15 @@ export { Container } from './core/Container.js';
 export { RequestContext } from './core/RequestContext.js';
 export type { RequestContextStore } from './core/RequestContext.js';
 
-export { Component, Repository } from './decorators/di.decorators.js';
+export {
+    Component,
+    Repository,
+    markInjectable,
+} from './decorators/di.decorators.js';
 export { Query } from './decorators/query.decorator.js';
 export type { QueryOptions } from './decorators/query.decorator.js';
+export { Test, BeforeEach, AfterEach } from './decorators/test.decorators.js';
+export { Transactional, bindTransactionManager } from './decorators/transactional.decorator.js';
 
 export { Database } from './db/Database.js';
 export { TransactionManager } from './db/TransactionManager.js';
@@ -16,7 +22,7 @@ export type {
     Propagation,
 } from './db/TransactionManager.js';
 export { TransactionContext } from './db/TransactionContext.js';
-export { Transactional, bindTransactionManager } from './decorators/transactional.decorator.js';
+
 export { TenantContext } from './tenant/TenantContext.js';
 export type { TenantStore } from './tenant/TenantContext.js';
 export type { AuditLog, AuditEvent } from './audit/AuditLog.js';
@@ -33,6 +39,11 @@ export {
     ExceptionHandler,
 } from './http/exceptions.js';
 export type { ErrorClass } from './http/exceptions.js';
+export { AuthenticationProvider } from './http/AuthenticationProvider.js';
+export {
+    Application,
+    RequestContextError,
+} from './http/Application.js';
 export {
     HttpProblemError,
     problemResponse,
@@ -54,6 +65,7 @@ export type { LogLevel, LoggerOptions } from './observability/Logger.js';
 export type {
     FrameworkConfig,
     DatabaseConfig,
+    DatabaseType,
     CorsConfig,
     HttpTimeoutsConfig,
     LoggingConfig,

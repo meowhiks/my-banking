@@ -62,12 +62,21 @@ export function validateConfig(config: FrameworkConfig): void {
     if (db.status !== 'enable' && db.status !== 'disable') {
         throw new Error('[Framework] Config db.status must be enable|disable');
     }
+    const dbType = db.type ?? 'postgres';
+    if (dbType !== 'postgres' && dbType !== 'sqlite') {
+        throw new Error('[Framework] Config db.type must be postgres|sqlite');
+    }
+
     if (db.status === 'enable') {
-        assertString(db.host, 'db.host');
-        assertNumber(db.port, 'db.port', { min: 1 });
-        assertString(db.database, 'db.database');
-        assertString(db.user, 'db.user');
-        assertString(db.password, 'db.password', { allowEmpty: true });
+        if (dbType === 'sqlite') {
+            assertString(db.path, 'db.path', { allowEmpty: false });
+        } else {
+            assertString(db.host, 'db.host');
+            assertNumber(db.port, 'db.port', { min: 1 });
+            assertString(db.database, 'db.database');
+            assertString(db.user, 'db.user');
+            assertString(db.password, 'db.password', { allowEmpty: true });
+        }
     }
 
     const http = config.http;

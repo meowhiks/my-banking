@@ -5,6 +5,7 @@ import { Container } from './Container.js';
 import { ClassType, INJECTABLE_KEY } from '../decorators/di.decorators.js';
 import { RouteConfigurer } from '../http/RouteConfigurer.js';
 import { ExceptionController } from '../http/exceptions.js';
+import { AuthenticationProvider } from '../http/AuthenticationProvider.js';
 
 export class Scanner {
     public static async scanDirectory(
@@ -41,8 +42,15 @@ export class Scanner {
 
                 if (!isCodeFile) continue;
 
-                // Пропускаем entrypoint процесса, чтобы не вызвать start() повторно
                 if (entryPoint && path.resolve(fullPath) === entryPoint) {
+                    continue;
+                }
+                if (
+                    entry.name === 'main.ts' ||
+                    entry.name === 'main.js' ||
+                    entry.name.endsWith('-runner.ts') ||
+                    entry.name.endsWith('-runner.js')
+                ) {
                     continue;
                 }
 
@@ -58,11 +66,6 @@ export class Scanner {
         }
     }
 
-    /**
-     * Регистрирует:
-     * - классы с @Component / @Repository
-     * - наследников RouteConfigurer / ExceptionController (декоратор не обязателен)
-     */
     private static shouldRegister(exportedItem: unknown): boolean {
         if (typeof exportedItem !== 'function') {
             return false;
@@ -74,7 +77,8 @@ export class Scanner {
 
         return (
             this.isSubclassOf(exportedItem as ClassType, RouteConfigurer) ||
-            this.isSubclassOf(exportedItem as ClassType, ExceptionController)
+            this.isSubclassOf(exportedItem as ClassType, ExceptionController) ||
+            this.isSubclassOf(exportedItem as ClassType, AuthenticationProvider)
         );
     }
 

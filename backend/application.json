@@ -4,6 +4,8 @@
   "shutdownDrainMs": 10000,
   "db": {
     "status": "disable",
+    "type": "sqlite",
+    "path": "./data/app.sqlite",
     "host": "localhost",
     "port": 5432,
     "database": "banking",
@@ -14,7 +16,6 @@
     "origins": ["http://localhost:3001"],
     "credentials": true
   },
-
   "http": {
     "headersTimeoutMs": 60000,
     "requestTimeoutMs": 120000,
@@ -22,7 +23,8 @@
   },
   "logging": {
     "level": "info",
-    "json": true
+    "json": true,
+    "requests": false
   },
   "security": {
     "trustProxy": false

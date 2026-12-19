@@ -18,13 +18,14 @@ export function extractNamedParams(sql: string): string[] {
 }
 
 /**
- * Переводит SQL с параметрами :name в PostgreSQL-вид $1, $2, ...
- * Значения передаются только через массив params — в SQL их не конкатенируем.
+ * Converts :named SQL params to positional placeholders.
+ * postgres → $1,$2 | sqlite → ?
  */
 export function toPositionalSql(
     sql: string,
     paramNames: string[],
-    argsByName: Record<string, unknown>
+    argsByName: Record<string, unknown>,
+    dialect: 'postgres' | 'sqlite' = 'postgres'
 ): { text: string; values: unknown[] } {
     const values = paramNames.map((name) => {
         if (!(name in argsByName)) {
@@ -40,7 +41,7 @@ export function toPositionalSql(
         if (position === 0) {
             throw new Error(`[Framework @Query] Unknown parameter ":${name}"`);
         }
-        return `$${position}`;
+        return dialect === 'sqlite' ? '?' : `$${position}`;
     });
 
     return { text, values };

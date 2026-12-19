@@ -2,10 +2,15 @@ import {
     ExceptionController,
     ExceptionHandler,
     Request,
-    ResponseEntity,
     RequestContext,
+    RequestContextError,
+    ResponseEntity,
 } from 'framework';
-import { BadRequestError, NotFoundError } from '../errors/HttpErrors.js';
+import {
+    BadRequestError,
+    ForbiddenError,
+    NotFoundError,
+} from '../errors/HttpErrors.js';
 
 function problem(
     status: number,
@@ -36,5 +41,18 @@ export class AppExceptionController extends ExceptionController {
     @ExceptionHandler(BadRequestError)
     handleBadRequest(error: BadRequestError, _request: Request): ResponseEntity {
         return problem(400, 'BAD_REQUEST', 'Bad Request', error.message);
+    }
+
+    @ExceptionHandler(ForbiddenError)
+    handleForbidden(error: ForbiddenError, _request: Request): ResponseEntity {
+        return problem(403, 'FORBIDDEN', 'Forbidden', error.message);
+    }
+
+    @ExceptionHandler(RequestContextError)
+    handleContextError(
+        error: RequestContextError,
+        _request: Request
+    ): ResponseEntity {
+        return problem(500, 'CONTEXT_ERROR', 'Internal Server Error', error.message);
     }
 }
