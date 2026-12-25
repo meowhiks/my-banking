@@ -1,0 +1,17 @@
+{
+  "port": 3001,
+  "db": {
+    "status": "enable",
+    "type": "postgres",
+    "host": "localhost",
+    "port": 5432,
+    "database": "banking",
+    "user": "postgres",
+    "password": "root"
+  },
+  "logging": {
+    "level": "warn",
+    "json": false,
+    "requests": false
+  }
+}

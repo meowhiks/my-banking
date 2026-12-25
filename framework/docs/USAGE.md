@@ -1,26 +1,32 @@
 # Руководство для разработчика сервера
 
-Как писать backend на этом фреймворке. Клиент общается с приложением через HTTP; маршруты, ответы и ошибки обрабатывает фреймворк.
+Как писать backend на этом фреймворке. Клиент ходит по HTTP; маршруты, ответы, ошибки, auth-контекст и тесты — зона фреймворка.
 
 ---
 
 ## Что берёт на себя фреймворк
 
-- Чтение `application.json` из корня проекта
-- Сканирование классов и DI (внедрение через конструктор)
-- HTTP-сервер (`node:http`): разбор запроса, роутинг, отправка ответа
-- Подключение к PostgreSQL (если включено в конфиге)
-- Выполнение SQL из `@Query` с параметрами (без склейки в строку)
-- Глобальные обработчики ошибок (`ExceptionController`)
-- `404`, если маршрут не найден; `500`, если ошибка не перехвачена
+- Чтение `application.json` и профиля `application-{profile}.json` — [конфигурация](#конфигурация)
+- Сканирование классов и DI (конструктор) — [DI](#di)
+- HTTP (`node:http`): разбор запроса, роутинг, CORS, pipeline, ответ
+- PostgreSQL или SQLite при `db.status: "enable"` — [БД](#работа-с-бд)
+- SQL из [`@Query`](#query) с именованными параметрами
+- [`AuthenticationProvider`](#authenticationprovider) + контекст [`Application`](#application)
+- [`ExceptionController`](#exceptioncontroller)
+- Health: [`/health/live`](#health), [`/health/ready`](#health)
+- [`runTests()`](#тесты) + `@Test` / `@BeforeEach` / `@AfterEach`
+- Graceful shutdown; лог при `EADDRINUSE`
+- `404` / problem+json без маршрута; `500`, если ошибка не обработана
 
-Вам нужно: конфиг, класс приложения (`extends Framework`), маршруты, сервисы/репозитории, при желании — свои ошибки и handlers.
+**Не делает:** автосоздание таблиц/миграции (схему готовите сами или своим кодом), очередь записи в БД, CSRF.
+
+Вам нужно: конфиг, `extends Framework`, маршруты, сервисы/репозитории, при желании auth, ошибки, тесты.
 
 ---
 
 ## Установка
 
-1. Соберите пакет фреймворка:
+1. Собрать фреймворк:
 
 ```bash
 cd framework
@@ -28,19 +34,9 @@ npm install
 npm run build
 ```
 
-2. В приложении (`backend/package.json`):
+2. В приложении (`backend/package.json`): `"type": "module"`, зависимость `"framework": "file:../framework"`, `reflect-metadata`. Для auth/БД — свои пакеты (`pg`, `jose`, `bcrypt`, …).
 
-```json
-{
-  "type": "module",
-  "dependencies": {
-    "framework": "file:../framework",
-    "reflect-metadata": "^0.2.2"
-  }
-}
-```
-
-3. `tsconfig` приложения — обязательно:
+3. `tsconfig` — обязательно:
 
 ```json
 {
@@ -56,41 +52,36 @@ npm run build
 }
 ```
 
-4. В entrypoint первым импортом:
+- `emitDecoratorMetadata` нужен для DI по типам конструктора.
+- Не добавляйте `"DOM"` в `lib`: появится глобальный Fetch `Response`. Ответ — всегда [`ResponseEntity`](#responseentity); запрос — [`RequestEntity`](#requestentity).
 
-```ts
-import 'reflect-metadata';
-```
+4. В entrypoint первым импортом: `import 'reflect-metadata';`.
 
 ---
 
 ## Конфигурация
 
-Файл `application.json` рядом с `package.json` приложения.
-
-```json
-{
-  "port": 3000,
-  "db": {
-    "status": "disable",
-    "host": "localhost",
-    "port": 5432,
-    "database": "banking",
-    "user": "postgres",
-    "password": "postgres"
-  }
-}
-```
+Файл `application.json` рядом с `package.json`.
 
 | Поле | Смысл |
 | --- | --- |
 | `port` | Порт HTTP |
 | `db.status` | `"enable"` / `"disable"` |
-| `db.*` | Параметры PostgreSQL |
+| `db.type` | `"postgres"` (по умолчанию) или `"sqlite"` |
+| `db.path` | SQLite: путь или `":memory:"` |
+| `db.host/port/database/user/password` | PostgreSQL |
+| `logging.requests` | Доп. строка method/path/status/duration |
 
-Если `db.status` = `"enable"` и подключение не удалось — в лог пишется ошибка, приложение **не** стартует (HTTP не слушается).
+При `"enable"` и ошибке connect — старт **прерывается**.  
+При `"disable"` сервер стартует; вызов [`@Query`](#query) бросает явную ошибку (заглушки репозиториев).
 
-Override из кода: `new Application({ port: 4000 })`.
+Override: `new MyApp({ port: 4000 })`.
+
+### Профили
+
+- `FRAMEWORK_PROFILE=test` → merge `application-test.json`
+- или `NODE_ENV=test`
+- Env (`PORT`, `DB_*`, `LOG_LEVEL`, `JWT_SECRET`, …) перекрывает файл
 
 ---
 
@@ -98,20 +89,36 @@ Override из кода: `new Application({ port: 4000 })`.
 
 ```ts
 import 'reflect-metadata';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { Framework } from 'framework';
 
-class Application extends Framework {}
+class App extends Framework {}
 
-new Application().start().catch((error) => {
-  console.error('[Application] Failed to start server:', error);
-  process.exit(1);
-});
+const isEntry =
+  process.argv[1] != null &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href;
+
+if (isEntry) {
+  new App().start().catch((error) => {
+    console.error('[Application] Failed to start server:', error);
+    process.exit(1);
+  });
+}
 ```
 
-В `main` только запуск. Маршруты и обработка ошибок — в отдельных классах.
+<a id="isentry"></a>
+
+**Зачем `isEntry`:** Scanner при обходе делает `import` файлов. Без guard код `new App().start()` на верхнем уровне выполнится и при импорте `main` сканером → второй listen / конфликт порта.  
+`isEntry` — аналог Python `if __name__ == "__main__"`: `start()` только если процесс запущен именно этим файлом.  
+Наследование от `Framework` **не** заменяет эту проверку (subclass ≠ «точка входа процесса»).
+
+Scanner и так пропускает `main.ts` / `*-runner.ts`; guard — страховка.
 
 ```bash
 npx tsx src/main.ts
+# или после сборки:
+node dist/main.js
 ```
 
 ---
@@ -120,154 +127,223 @@ npx tsx src/main.ts
 
 | Декоратор | Для чего |
 | --- | --- |
-| `@Component()` | Сервисы и прочие внедряемые классы |
-| `@Repository()` | Репозитории с `@Query` |
+| <a id="component"></a>`@Component()` | Сервисы, тестовые классы и пр. |
+| <a id="repository"></a>`@Repository()` | Репозитории с [`@Query`](#query) |
 
-`RouteConfigurer` и `ExceptionController` регистрируются **по наследованию** (декоратор не обязателен).
+[`RouteConfigurer`](#routeconfigurer), [`ExceptionController`](#exceptioncontroller), [`AuthenticationProvider`](#authenticationprovider) — **по наследованию**, `@Component` не обязателен.
 
-Внедрение — через конструктор:
+Внедрение только через конструктор. Циклы DI → явный throw.
 
-```ts
-@Component()
-export class UserService {
-  constructor(private readonly users: UserRepository) {}
-}
-```
-
-Циклические зависимости конструкторов (A нужен B, B нужен A) **не поддерживаются**: старт упадёт с явной ошибкой. Заглушек/`null` фреймворк не подставляет.
+Тип в конструкторе должен быть **runtime-классом** (не interface): иначе `emitDecoratorMetadata` не подставит зависимость (часто получается `Object` / `undefined`). Если класс импортирован «только как тип», DI сломается — используйте значение в runtime (например `instanceof MyClass` в конструкторе) или не полагайтесь на type-only import.
 
 ---
 
 ## Регистрация эндпоинтов
 
-Наследуйте `RouteConfigurer`, реализуйте `configure`:
+<a id="routeconfigurer"></a>
+
+Наследуйте `RouteConfigurer`, реализуйте `configure`.
+
+<a id="health"></a>
+
+`/health/live` и `/health/ready` регистрирует **фреймворк** (liveness / readiness). В своих маршрутах их писать не нужно.
+
+- **live** — процесс жив (после полного shutdown → 503).
+- **ready** — принимаем трафик; при drain → 503; при `db.enable` ещё `ping` БД.
 
 ```ts
-import {
-  EndpointRegistry,
-  Request,
-  ResponseEntity,
-  RouteConfigurer,
-} from 'framework';
-
 export class ApiRoutes extends RouteConfigurer {
-  constructor(private readonly users: UserService) {
+  constructor(
+    private readonly users: UserService,
+    private readonly authService: AuthService
+  ) {
     super();
   }
 
   configure(registry: EndpointRegistry): void {
-    registry.get('/health', async () => {
-      return ResponseEntity.json({ status: 'ok' });
-    });
-
-    registry.get('/users/:id', async (req) => {
-      const user = await this.users.findById(Number(req.params.id));
-      if (!user) {
-        throw new NotFoundError(`User ${req.params.id} not found`);
-      }
-      return ResponseEntity.json(user);
-    });
-
-    registry.post('/users', async (req) => {
-      const body = req.body as { name: string; email: string };
-      return ResponseEntity.status(201).json(
-        await this.users.create(body.name, body.email)
-      );
-    });
+    // сохранить this у сервиса:
+    registry.post('/api/auth/login', this.authService.login.bind(this.authService));
+    // или:
+    registry.post('/api/auth/register', async (req) => this.authService.register(req));
   }
 }
 ```
 
-Методы: `get` / `post` / `put` / `patch` / `delete`.  
-Параметры пути: `/users/:id` попадает в `req.params.id`.
+<a id="bind"></a>
 
-Хендлер **возвращает** `ResponseEntity`; фреймворк сам отправляет ответ клиенту.
+**Почему не `registry.post(path, this.authService.login)` без bind:** метод оторвётся от экземпляра, `this` внутри сервиса будет `undefined`.  
+Варианты: `.bind(this.authService)` или стрелка `async (req) => this.authService.login(req)`.
+
+Хендлер **возвращает** [`ResponseEntity`](#responseentity); фреймворк сам делает `commit` в сокет.
 
 ---
 
-## Request и ResponseEntity
+## Auth и `Application`
 
-### Request
+<a id="authenticationprovider"></a>
+<a id="application"></a>
 
-| Поле | Описание |
-| --- | --- |
-| `body` | JSON / текст / `null` |
-| `params` | Параметры пути |
-| `query` | Query-string |
-| `method`, `path`, `url`, `headers` | Метаданные запроса |
+Не больше одного `AuthenticationProvider` — только проверка credentials/JWT и запись claims (не бизнес-логика маршрутов). Вызов на каждый запрос: после cookies, до handler.
 
-### ResponseEntity
+Один экземпляр на все запросы (как singleton-сервис). Данные пользователя **не** на `this` провайдера, а в AsyncLocalStorage через `Application.*` — параллельные запросы не смешивают claims.
 
 ```ts
-return ResponseEntity.json(data);
-return ResponseEntity.status(404).json({ error: 'Not Found' });
-return ResponseEntity.send('ok');
-return new ResponseEntity().status(200).setHeader('X-Trace', '1').json(data);
+export class AppAuthenticationProvider extends AuthenticationProvider {
+  async authenticate(_request: RequestEntity): Promise<void> {
+    const token = Application.cookies.get('Authorization'); // то же имя, что в setCookie
+    if (!token) return;
+    // verify JWT в приложении, затем:
+    Application.user.jwt.setClaims({ id: userId, roles: ['User'] });
+  }
+}
 ```
 
-Не вызывайте отправку в сокет сами — только возвращайте объект.
+| API | Поведение |
+| --- | --- |
+| `Application.cookies.get(name)` | значение или `null` |
+| `Application.user.jwt.setClaims({...})` | записать claims |
+| `Application.user.jwt.claims.get(name)` | значение; если нет → `RequestContextError` (ошибка разработчика, обычно 500) |
+
+Вне HTTP-запроса эти API недоступны.
+
+Имя cookie для login/logout/provider должно **совпадать** (например `AUTH_ACCESS_TOKEN_NAME` / `Authorization`).
+
+---
+
+## RequestEntity и ResponseEntity
+
+<a id="requestentity"></a>
+<a id="request"></a>
+<a id="responseentity"></a>
+
+| | |
+| --- | --- |
+| Вход | `RequestEntity` |
+| Выход | `ResponseEntity` |
+
+Не путать с DOM/Fetch `Response`.
+
+| Поле `RequestEntity` | Описание |
+| --- | --- |
+| `body` | JSON / текст / `null` |
+| `params` / `query` | путь и query |
+| `cookies` | входящие cookies |
+| `method`, `path`, `headers` | метаданные |
+
+### Статус и тело
+
+- У нового `ResponseEntity` статус по умолчанию **200**.
+- `ResponseEntity.json(data)` задаёт **тело** и Content-Type; статус не меняет (остаётся 200).
+- `{ ok: true }` в JSON — **не** HTTP-статус, просто поле объекта.
+- Нужен другой код: `ResponseEntity.status(201).json(...)` или `.status(201)` в цепочке.
+
+### Куки
+
+`setCookie` не требует `json()` — нужен любой экземпляр:
+
+```ts
+return new ResponseEntity().setCookie('Authorization', token, {
+  httpOnly: true,
+  path: '/',
+  maxAge: 3600,
+  sameSite: 'Lax',
+}).status(200);
+
+return ResponseEntity.status(201).setCookie('Authorization', token, { ... });
+return ResponseEntity.json({ ok: true }).setCookie(...); // если нужен и JSON body
+```
+
+Пустая строка значения → очистка (`Max-Age=0`).  
+`json` / `status` как **static** создают экземпляр; дальше цепочка — методы экземпляра (обычный fluent builder).
+
+`getHeader(name)` — прочитать заголовок (удобно в тестах для `Set-Cookie`).
 
 ---
 
 ## Работа с БД
 
-1. В конфиге `"status": "enable"`.
-2. Репозиторий — **abstract class** + `@Repository()` + `@Query` (тел нет).
+<a id="query"></a>
 
-TypeScript не позволяет декораторы на `abstract` **методах**, поэтому `@Query` вешается на abstract **свойства-функции**:
+1. `"status": "enable"`, `"type": "postgres"` или `"sqlite"`.
+2. Репозиторий: **abstract class** + `@Repository()` + `@Query` на abstract **свойствах-функциях** (не abstract methods — ограничение TypeScript).
+3. Таблицы фреймворк **не создаёт** — DDL ваш (скрипт, ручной SQL, позже — миграции).
 
 ```ts
-import { Query, Repository } from 'framework';
-
 @Repository()
 export abstract class UserRepository {
-  @Query('SELECT * FROM users WHERE id = :id', { single: true })
+  @Query(
+    'SELECT id, name, email, "passwordHash" FROM users WHERE id = :id',
+    { single: true }
+  )
   abstract findById: (id: number) => Promise<UserRow | null>;
-
-  @Query('SELECT * FROM users ORDER BY id')
-  abstract findAll: () => Promise<UserRow[]>;
 }
 ```
 
-Как вызывать: **не у класса**, а у **внедрённого экземпляра** (proxy), который создаёт фреймворк:
+Вызов только у внедрённого proxy: `await this.users.findById(1)`.
 
-```ts
-// правильно — this.users это proxy-инстанс
-await this.users.findById(1);
-
-// неправильно
-// UserRepository.findById(1)
-```
-
-Параметры SQL: `:name` в запросе; значения уходят в драйвер отдельно (защита от SQL-инъекций).  
-Порядок аргументов при вызове должен соответствовать порядку `:params` в SQL.
-
-`{ single: true }` — один объект или `null`; иначе массив.
-
-Ошибки SQL пишутся в лог и пробрасываются (можно перехватить в `ExceptionController`).
+- Параметры: `:name` → postgres `$n`, sqlite `?`.
+- `{ single: true }` — один объект или `null`; иначе массив.
+- SQL пишете под свою БД. В PostgreSQL смешанный регистр колонок (`passwordHash`) нужно **кавычить** в SQL, иначе pg свернёт имя в lower-case.
+- Один процесс Node + sync sqlite: запросы к файлу по сути сериализуются event loop’ом; своей очереди записи нет. `@Transactional` — только postgres.
 
 ---
 
-## Кастомный обработчик ошибок
+## Ошибки и HTTP-статус
 
-Наследуйте `ExceptionController`, методы пометьте `@ExceptionHandler(ТипОшибки)`.  
-**`@Component` не нужен** — класс подхватывается по наследованию.
+<a id="exceptioncontroller"></a>
+
+У обычного `throw new NotFoundError()` **нет** поля status. Статус задаёт ваш handler:
 
 ```ts
-export class AppExceptionController extends ExceptionController {
-  @ExceptionHandler(NotFoundError)
-  handleNotFound(error: NotFoundError, _req: Request): ResponseEntity {
-    return ResponseEntity.status(404).json({
-      error: error.name,
-      message: error.message,
-    });
-  }
+@ExceptionHandler(NotFoundError)
+handleNotFound(error: NotFoundError, _req: RequestEntity): ResponseEntity {
+  return ResponseEntity.status(404).json({ message: error.message });
 }
 ```
 
-В маршруте: `throw new NotFoundError('...')`.
+Порядок в фреймворке:
 
-Если подходящего handler нет — клиенту `500` с сообщением ошибки.
+1. Есть `@ExceptionHandler` под тип → ответ handler’а (статус из `ResponseEntity`).
+2. Иначе `HttpProblemError` → его `status`.
+3. Иначе → **500** problem+json.
+
+`claims.get` без claim → `RequestContextError` → у вас обычно handler на 500 (баг: вызвали claims на публичном/неаутентифицированном пути). Нет токена на protected-маршруте → свой `ForbiddenError` / `UnauthorizedError`, не `claims.get`.
+
+---
+
+## Тесты
+
+<a id="тесты"></a>
+
+`runTests()` **не поднимает HTTP** — только bootstrap (scan, DI, БД) и методы с `@Test`.
+
+| Декоратор | Когда |
+| --- | --- |
+| `@Test` | тестовый метод |
+| `@BeforeEach` | перед каждым `@Test` в классе |
+| `@AfterEach` | после каждого (и при падении), в `finally` |
+
+Тестовый класс — `@Component()`, зависимости через конструктор (как у сервисов).
+
+### Важно: как запускать
+
+DI опирается на `emitDecoratorMetadata`. **`tsx` его не эмитит** → зависимости в конструкторе будут `undefined`.  
+Запускайте через сборку TypeScript:
+
+```json
+"test": "npm run build && node dist/test-runner.js"
+```
+
+В `test-runner` до создания `Framework` выставьте профиль и секреты:
+
+```ts
+process.env.FRAMEWORK_PROFILE ??= 'test';
+process.env.JWT_SECRET ??= 'test-secret';
+```
+
+Профиль `application-test.json` — отдельный `db` (например postgres для интеграционных auth-тестов). Схему таблиц в тестах пока создаёте сами (`CREATE TABLE IF NOT EXISTS` в `@BeforeEach`), пока нет миграций фреймворка.
+
+Можно тестировать сервисы напрямую (собрать `RequestEntity` + проверить `ResponseEntity.getStatus()` / `getHeader('Set-Cookie')`), без HTTP-клиента.
 
 ---
 
@@ -277,25 +353,29 @@ export class AppExceptionController extends ExceptionController {
 backend/
   package.json
   application.json
+  application-test.json
   src/
     main.ts
+    test-runner.ts
     config/ApiRoutes.ts
     config/AppExceptionController.ts
-    service/UserService.ts
-    repository/UserRepository.ts
-    errors/HttpErrors.ts
+    config/AppAuthenticationProvider.ts
+    service/...
+    repository/...
+    test/...
+    errors/...
 ```
-
-Экспортируйте классы из модулей, чтобы сканер их увидел.
 
 ---
 
 ## Чеклист
 
-1. `framework` собран  
-2. Есть `application.json`  
-3. `main` extends `Framework`, вызываете `start()`
-4. Есть `RouteConfigurer` с маршрутами  
+1. `framework` собран (`npm run build` в `framework/`)  
+2. `application.json` (+ профиль test при тестах)  
+3. Entry `extends Framework`, `start()` под [`isEntry`](#isentry)  
+4. Есть [`RouteConfigurer`](#routeconfigurer); методы сервисов через [`.bind` / стрелку](#bind)  
 5. Сервисы — `@Component`, репозитории — `@Repository` + abstract `@Query`  
-6. При БД — `db.status: "enable"` и доступный PostgreSQL  
-7. При своих ошибках — `ExceptionController` + `@ExceptionHandler`  
+6. При БД — `enable`, доступный движок, **таблицы созданы**  
+7. Auth — один `AuthenticationProvider`, одно имя cookie  
+8. Ошибки — `ExceptionController` + `@ExceptionHandler` с нужным status  
+9. Тесты — `@Test` + `runTests()` через **`tsc` + `node`**, не голый `tsx`  

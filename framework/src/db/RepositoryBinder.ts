@@ -29,6 +29,21 @@ export class RepositoryBinder {
         return instance;
     }
 
+    /** Binds @Query methods that throw a clear error when DB is disabled. */
+    public static createDisabledInstance(RepoClass: ClassType): object {
+        const instance = Object.create(RepoClass.prototype) as object;
+        const proto = RepoClass.prototype as object;
+        for (const methodName of this.collectQueryMethods(proto)) {
+            (instance as Record<string | symbol, unknown>)[methodName] =
+                async () => {
+                    throw new Error(
+                        `[Framework] Database is disabled; cannot call ${RepoClass.name}.${String(methodName)}`
+                    );
+                };
+        }
+        return instance;
+    }
+
     public static bindAll(
         providers: Iterable<Constructor>,
         instances: Map<Constructor, unknown>,
@@ -79,7 +94,8 @@ export class RepositoryBinder {
                 const { text, values } = toPositionalSql(
                     meta.sql,
                     sqlParamNames,
-                    argsByName
+                    argsByName,
+                    database.getDialect()
                 );
 
                 try {

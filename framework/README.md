@@ -1,28 +1,21 @@
 # Framework
 
-Лёгкий TypeScript-фреймворк для backend: DI, конфиг, PostgreSQL `@Query`, HTTP через `RouteConfigurer`, обработка ошибок через `ExceptionController`.
-
-Клиент работает с сервером через HTTP; запросы и ответы проходят через фреймворк (`Request` / `ResponseEntity`).
+TypeScript-фреймворк для backend: DI, профили конфига, PostgreSQL/SQLite `@Query`, HTTP (`RouteConfigurer`), auth (`AuthenticationProvider` + `Application`), куки, исключения, `runTests()` / `@Test`, health, graceful shutdown.
 
 ## Документация
 
 | Документ | Для кого |
 | --- | --- |
-| [docs/USAGE.md](./docs/USAGE.md) | Разработчик сервера: установка, конфиг, БД, маршруты, ошибки, DI, Request/ResponseEntity |
-| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Автор фреймворка: где и как всё реализовано внутри |
+| [docs/USAGE.md](./docs/USAGE.md) | Разработчик сервера (как пользоваться) |
+| [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) | Автор ядра (как устроено) |
 
-## Быстрый старт
-
-```bash
-npm install && npm run build
-```
-
-В приложении: `application.json`, класс `extends Framework`, `start()`, маршруты в `RouteConfigurer`, репозитории — `@Repository` + abstract `@Query`.
+В USAGE разобраны частые вопросы: `isEntry`, `.bind` хендлеров, `RequestEntity` / `ResponseEntity`, куки vs JSON body, статус ошибок, почему тесты через `tsc`+`node`, почему нет авто-DDL.
 
 ## Сборка
 
 ```bash
+npm install
 npm run build
 ```
 
-Артефакты в `dist/`.
+Приложение подключает пакет как `"framework": "file:../framework"` и после изменений в ядре снова собирает `framework`.

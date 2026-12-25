@@ -1,6 +1,6 @@
 # Устройство фреймворка (для автора ядра)
 
-Где и как реализовано поведение. Ориентир при доработке `framework/src`.
+Ориентир при доработке `framework/src`. Для API приложения см. [USAGE.md](./USAGE.md).
 
 ---
 
@@ -8,159 +8,118 @@
 
 ```text
 framework/src/
-  index.ts                      # публичный API
+  index.ts
   types/config.types.ts
-  config/ConfigLoader.ts        # application.json
+  config/ConfigLoader.ts, validateConfig.ts
   core/
-    Framework.ts                # жизненный цикл, HTTP-сервер
-    Container.ts                # DI + детект циклов
-    Scanner.ts                  # обход файлов, регистрация
+    Framework.ts          # start / runTests / HTTP / shutdown
+    Container.ts          # DI + циклы
+    Scanner.ts
+    RequestContext.ts     # ALS: requestId, path, method
   decorators/
-    di.decorators.ts            # @Component, @Repository
-    query.decorator.ts          # @Query + список методов
+    di.decorators.ts      # @Component, @Repository
+    query.decorator.ts
+    test.decorators.ts
+    transactional.decorator.ts
   db/
-    Database.ts                 # pg Pool, логи ошибок
-    RepositoryBinder.ts         # proxy репозиториев
-    query.utils.ts              # :named в $1..$n
+    Database.ts           # pg | node:sqlite
+    RepositoryBinder.ts   # @Query proxy + disabled stubs
+    query.utils.ts
+    TransactionManager.ts # только postgres
+  testing/TestRunner.ts
   http/
-    Request.ts
-    ResponseEntity.ts
-    EndpointRegistry.ts
-    Router.ts
-    RouteConfigurer.ts
-    exceptions.ts               # ExceptionController, @ExceptionHandler, ExceptionResolver
+    RequestEntity.ts, ResponseEntity.ts, cookies.ts
+    EndpointRegistry, Router, RouteConfigurer
+    exceptions.ts
+    AuthenticationProvider.ts
+    Application.ts        # ALS: cookies + claims
+    pipeline, cors, ProblemDetail
+  health/HealthRoutes.ts
+  observability/Logger.ts
 ```
 
 ---
 
-## Жизненный цикл `Framework.start`
+## Жизненный цикл
 
-Файл: [`core/Framework.ts`](../src/core/Framework.ts)
+### `start`
 
-1. `ConfigLoader.load` — корень по `package.json`, чтение `application.json`, merge с overrides конструктора  
-2. `Scanner.scanDirectory` — регистрация в `Container`  
-3. Если `db.status === 'enable'`:
-   - `Database.connect` (ошибка: log + throw, **listen не вызывается**)
-   - `registerInstance(Database)`
-   - для каждого `@Repository`: `RepositoryBinder.createInstance`, затем `registerInstance` (proxy, без `new`)  
-4. `registerExceptionControllers` — `instanceof ExceptionController`, регистрация в `ExceptionResolver`  
-5. `registerEndpoints` — `instanceof RouteConfigurer`, `configure`, сборка `Router`
-6. `http.createServer` + `listen`
+1. ConfigLoader + validateConfig + merge defaults  
+2. `bootstrap`: Scanner → connect **или** disabled repo stubs → TransactionManager (postgres only)  
+3. ExceptionControllers  
+4. AuthenticationProvider (0 или 1; иначе throw)  
+5. Endpoints + health  
+6. `listen`; `EADDRINUSE` → log + exit  
+7. SIGTERM/SIGINT → drain → close → `database.close`
 
-Запрос:
+### `runTests`
+
+`bootstrap` → `TestRunner.run` → `database.close`. **Без** HTTP listen.
+
+### Запрос
 
 ```text
 IncomingMessage
-  Request.from
-  Router.handle (ResponseEntity | null)
-  404, если null
-  response.commit(ServerResponse)
-
-catch:
-  log
-  ExceptionResolver.resolve
-  иначе 500 + message
-  commit
+  RequestContext.run
+    RequestEntity.from
+    CORS preflight?
+    ApplicationContext.run
+      AuthenticationProvider.authenticate?
+      pipeline → Router / 404
+    commit (+ X-Request-Id, optional logging.requests)
+  catch → ExceptionResolver | HttpProblemError | 500
 ```
 
----
-
-## Конфигурация
-
-[`config/ConfigLoader.ts`](../src/config/ConfigLoader.ts)
-
-- Подъём от startDir до каталога с `package.json`
-- Файл: `application.json`
-- Нет файла — `{}` + defaults в `Framework.mergeConfig`
-- Битый JSON — throw на старте
+Два ALS: `RequestContext` (observability) и `Application` (cookies/JWT).  
+`AuthenticationProvider` — один инстанс на процесс; store на запрос в ALS.
 
 ---
 
 ## Scanner
 
-[`core/Scanner.ts`](../src/core/Scanner.ts)
+Регистрирует: `@Component` / `@Repository`, либо `extends RouteConfigurer | ExceptionController | AuthenticationProvider`.
 
-Регистрирует экспорт, если:
-
-- есть metadata `@Component` / `@Repository`, **или**
-- `prototype instanceof RouteConfigurer`, **или**
-- `prototype instanceof ExceptionController`
-
-Поэтому `ExceptionController` и `RouteConfigurer` **не требуют** `@Component`.
-
-Пропуски: `node_modules`, `dist`, dot-dirs, entrypoint (`process.argv[1]`), не `.ts`/`.js`.
+Пропуски: `node_modules`, `dist`, dot-dirs, entrypoint, `main.ts`/`main.js`, `*-runner.ts`/`*-runner.js`.
 
 ---
 
-## DI — Container
+## DI
 
-[`core/Container.ts`](../src/core/Container.ts)
-
-- `providers` / `instances` / `resolving`
-- `resolve`: если инстанс есть — вернуть; если тип уже в `resolving` — **throw** `Circular dependency detected: A -> B -> A` (без null-заглушек и поздней подстановки полей)
-- иначе: `design:paramtypes`, рекурсивный `resolve`, `new Class(...deps)`, кладём в `instances`
-- Репозитории заранее кладутся через `registerInstance` (proxy), `new` по abstract class не вызывается
-
-`@Service` / `@Controller` удалены. Роли metadata: только `component` | `repository`.
+- `design:paramtypes` + `emitDecoratorMetadata` (без этого при `tsx` deps часто `undefined`).
+- Репозитории: `registerInstance` proxy до resolve сервисов.
+- Цикл конструкторов → throw.
 
 ---
 
-## Репозитории и `@Query`
+## БД / @Query
 
-[`decorators/query.decorator.ts`](../src/decorators/query.decorator.ts)  
-[`db/RepositoryBinder.ts`](../src/db/RepositoryBinder.ts)  
-[`db/query.utils.ts`](../src/db/query.utils.ts)
-
-- `@Query` — `MethodDecorator & PropertyDecorator`; для abstract-репозиториев используется property-сигнатура (TS запрещает декораторы на abstract methods)
-- пишет SQL metadata и имя члена в `QUERY_METHODS_KEY`
-- `createInstance`: `Object.create(RepoClass.prototype)` + bind методов
-- Вызов идёт по **инстансу** (proxy), внедрённому в сервис: `this.users.findById(1)`, не `UserRepository.findById`
-- SQL: `:name` в `$n`, values отдельно в `pg` (анти-инъекция)
-- Ошибка query: `console.error` + rethrow
-
-[`db/Database.ts`](../src/db/Database.ts): connect/query логируют ошибки; connect при неудаче обнуляет pool и бросает дальше.
+- `Database.connect` → postgres pool или sqlite `DatabaseSync` (WAL на файле).
+- Нет Migrator в ядре: схема — ответственность приложения.
+- Disabled DB → `createDisabledInstance` (методы бросают).
+- `@Transactional` только с postgres `TransactionManager`.
 
 ---
 
-## HTTP
+## HTTP / ошибки / health
 
-| Класс | Файл | Роль |
-| --- | --- | --- |
-| `Request` | `http/Request.ts` | body, params, query, … |
-| `ResponseEntity` | `http/ResponseEntity.ts` | буфер ответа; `commit` только из Framework |
-| `EndpointRegistry` | `http/EndpointRegistry.ts` | список маршрутов |
-| `Router` | `http/Router.ts` | match + вызов handler |
-| `RouteConfigurer` | `http/RouteConfigurer.ts` | API регистрации снаружи `main` |
-
-Контракт handler: `(req) => ResponseEntity | Promise<ResponseEntity>`.
+- Handler → `ResponseEntity` (`setCookie('')` → Max-Age=0; `getHeader` для отладки/тестов).
+- ExceptionResolver: самый специфичный `instanceof`; иначе HttpProblemError.status или 500.
+- Health live / ready; ready + ping при `db.enable`.
 
 ---
 
-## Ошибки
+## Тесты
 
-[`http/exceptions.ts`](../src/http/exceptions.ts)
-
-- `ExceptionController` — маркерный base
-- `@ExceptionHandler(ErrorClass)` — metadata на методе
-- `ExceptionResolver` — выбор наиболее специфичного `instanceof`, вызов handler
-- Нет match — Framework отдаёт 500
-
-Зачем раньше хотели `@Component`: только чтобы Scanner зарегистрировал класс. Теперь Scanner смотрит на `extends ExceptionController` — декоратор не нужен. Если у controller появятся зависимости в конструкторе, они резолвятся обычным DI (зависимости должны быть `@Component` / `@Repository`).
-
----
-
-## Публичный API
-
-[`index.ts`](../src/index.ts): `Framework`, `Container`, `Component`, `Repository`, `Query`, `Database`, `RouteConfigurer`, `EndpointRegistry`, `Request`, `ResponseEntity`, `ExceptionController`, `ExceptionHandler`, типы конфига.
-
-Внутренние: `Scanner`, `RepositoryBinder`, `ExceptionResolver`, `ConfigLoader` — детали ядра; приложение опирается на `index`.
+`TestRunner`: все `@Component` с `@Test`; на каждый тест — BeforeEach → Test → AfterEach.  
+Инстанс один на класс (из Container).
 
 ---
 
 ## Инварианты
 
-1. ESM + NodeNext, импорты с `.js` в TS-исходниках  
-2. У приложения включены decorators + `emitDecoratorMetadata`  
-3. Хендлеры и exception handlers только возвращают `ResponseEntity`  
-4. При `db.enable` без успешного connect сервер не слушает порт  
-5. Циклы DI — явный fail, не partial inject  
+1. ESM + NodeNext, импорты с `.js`  
+2. Decorators + `emitDecoratorMetadata` для DI  
+3. Handlers возвращают `ResponseEntity`  
+4. `db.enable` без connect → нет listen / runTests падает  
+5. ≤ 1 AuthenticationProvider  
+6. Request-scoped данные auth только через `Application` / ALS, не поля провайдера  

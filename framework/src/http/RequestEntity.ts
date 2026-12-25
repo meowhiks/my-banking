@@ -9,7 +9,7 @@ export type RouteParams = Record<string, string>;
  * Обёртка входящего HTTP-запроса.
  * В хендлерах маршрутов используйте `body`, `params` и `query`.
  */
-export class Request {
+export class RequestEntity {
     public readonly method: string;
     public readonly url: string;
     public readonly path: string;
@@ -43,8 +43,8 @@ export class Request {
         raw: http.IncomingMessage,
         baseUrl: string,
         options: { bodyLimitBytes?: number } = {}
-    ): Promise<Request> {
-        const request = new Request(raw, baseUrl);
+    ): Promise<RequestEntity> {
+        const request = new RequestEntity(raw, baseUrl);
         request.body = await this.readBody(
             raw,
             options.bodyLimitBytes ?? 1_048_576

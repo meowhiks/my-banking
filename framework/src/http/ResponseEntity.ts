@@ -26,12 +26,23 @@ export class ResponseEntity {
         return this;
     }
 
+    public getHeader(name: string): string | string[] | undefined {
+        return this.headers[name];
+    }
+
+    /**
+     * Queue Set-Cookie. Empty value clears the cookie (Max-Age=0).
+     * Names never passed here are left unchanged in the browser.
+     */
     public setCookie(
         name: string,
         value: string,
         options: SetCookieOptions = {}
     ): this {
-        const cookie = serializeCookie(name, value, options);
+        const cookie =
+            value === ''
+                ? serializeCookie(name, '', { ...options, maxAge: 0, path: options.path ?? '/' })
+                : serializeCookie(name, value, options);
         const existing = this.headers['Set-Cookie'];
         if (!existing) {
             this.headers['Set-Cookie'] = cookie;

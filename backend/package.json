@@ -10,14 +10,20 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/main.js",
-    "dev": "tsx watch src/main.ts"
+    "dev": "tsx watch src/main.ts",
+    "test": "npm run build && node dist/test-runner.js"
   },
   "dependencies": {
+    "bcrypt": "^5.1.1",
     "framework": "file:../framework",
+    "jose": "^5.9.6",
+    "pg": "^8.23.1",
     "reflect-metadata": "^0.2.2"
   },
   "devDependencies": {
+    "@types/bcrypt": "^5.0.2",
     "@types/node": "^22.0.0",
+    "@types/pg": "^8.23.1",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0"
   },

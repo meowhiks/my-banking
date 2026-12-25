@@ -1,11 +1,16 @@
 import {
     ExceptionController,
     ExceptionHandler,
-    Request,
-    ResponseEntity,
+    RequestEntity,
     RequestContext,
+    RequestContextError,
+    ResponseEntity,
 } from 'framework';
-import { BadRequestError, NotFoundError } from '../errors/HttpErrors.js';
+import {
+    BadRequestError, ConflictError,
+    ForbiddenError,
+    NotFoundError, UnauthorizedError,
+} from '../errors/HttpErrors.js';
 
 function problem(
     status: number,
@@ -29,12 +34,35 @@ function problem(
 
 export class AppExceptionController extends ExceptionController {
     @ExceptionHandler(NotFoundError)
-    handleNotFound(error: NotFoundError, _request: Request): ResponseEntity {
+    handleNotFound(error: NotFoundError, _request: RequestEntity): ResponseEntity {
         return problem(404, 'NOT_FOUND', 'Not Found', error.message);
     }
 
     @ExceptionHandler(BadRequestError)
-    handleBadRequest(error: BadRequestError, _request: Request): ResponseEntity {
+    handleBadRequest(error: BadRequestError, _request: RequestEntity): ResponseEntity {
         return problem(400, 'BAD_REQUEST', 'Bad Request', error.message);
+    }
+
+    @ExceptionHandler(ForbiddenError)
+    handleForbidden(error: ForbiddenError, _request: RequestEntity): ResponseEntity {
+        return problem(403, 'FORBIDDEN', 'Forbidden', error.message);
+    }
+
+    @ExceptionHandler(RequestContextError)
+    handleContextError(
+        error: RequestContextError,
+        _request: RequestEntity
+    ): ResponseEntity {
+        return problem(500, 'CONTEXT_ERROR', 'Internal Server Error', error.message);
+    }
+
+    @ExceptionHandler(UnauthorizedError)
+    handleUnauthorizedError(error: UnauthorizedError, _request: RequestEntity) : ResponseEntity {
+        return problem(401, 'UNAUTHORIZED', 'UnauthorizedError', error.message);
+    }
+
+    @ExceptionHandler(ConflictError)
+    handleConflictError(error: ConflictError, _request: RequestEntity) : ResponseEntity {
+        return problem(409, 'CONFLICT', 'ConflictError', error.message);
     }
 }
