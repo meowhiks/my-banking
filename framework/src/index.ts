@@ -31,9 +31,9 @@ export type { Outbox, OutboxMessage } from './outbox/Outbox.js';
 export { RouteConfigurer } from './http/RouteConfigurer.js';
 export { EndpointRegistry } from './http/EndpointRegistry.js';
 export type { RouteHandler, HttpMethod } from './http/EndpointRegistry.js';
-export { Request } from './http/Request.js';
+export { RequestEntity } from './http/RequestEntity.js';
 export { ResponseEntity } from './http/ResponseEntity.js';
-export type { RouteParams } from './http/Request.js';
+export type { RouteParams } from './http/RequestEntity.js';
 export {
     ExceptionController,
     ExceptionHandler,

@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { Request } from './Request.js';
+import { RequestEntity } from './RequestEntity.js';
 import { ResponseEntity } from './ResponseEntity.js';
 
 export const EXCEPTION_HANDLERS_KEY = Symbol('framework:exception-handlers');
@@ -13,7 +13,7 @@ export interface ExceptionHandlerMeta {
 
 export type ExceptionHandlerFn = (
     error: Error,
-    request: Request
+    request: RequestEntity
 ) => ResponseEntity | Promise<ResponseEntity>;
 
 /**
@@ -63,7 +63,7 @@ export class ExceptionResolver {
 
     public async resolve(
         error: unknown,
-        request: Request
+        request: RequestEntity
     ): Promise<ResponseEntity | null> {
         if (!(error instanceof Error)) {
             return null;

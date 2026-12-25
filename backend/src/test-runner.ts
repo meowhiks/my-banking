@@ -1,7 +1,10 @@
 import 'reflect-metadata';
-import { Framework } from 'framework';
 
 process.env.FRAMEWORK_PROFILE ??= 'test';
+process.env.JWT_SECRET ??= 'test-secret';
+process.env.AUTH_ACCESS_TOKEN_NAME ??= 'Authorization';
+
+import { Framework } from 'framework';
 
 class Application extends Framework {}
 

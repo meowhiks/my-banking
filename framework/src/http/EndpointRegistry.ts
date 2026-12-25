@@ -1,10 +1,10 @@
-import { Request } from './Request.js';
+import { RequestEntity } from './RequestEntity.js';
 import { ResponseEntity } from './ResponseEntity.js';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export type RouteHandler = (
-    req: Request
+    req: RequestEntity
 ) => ResponseEntity | Promise<ResponseEntity>;
 
 export interface RouteDefinition {

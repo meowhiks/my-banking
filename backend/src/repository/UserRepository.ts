@@ -4,6 +4,7 @@ export interface UserRow {
     id: number;
     name: string;
     email: string;
+    passwordHash: string;
 }
 
 /**
@@ -16,15 +17,25 @@ export interface UserRow {
  */
 @Repository()
 export abstract class UserRepository {
-    @Query('SELECT * FROM users WHERE id = :id', {single: true})
+    @Query(
+        'SELECT id, name, email, "passwordHash" FROM users WHERE id = :id',
+        {single: true}
+    )
     abstract findById: (id: number) => Promise<UserRow | null>;
 
-    @Query('SELECT * FROM users ORDER BY id')
+    @Query('SELECT id, name, email, "passwordHash" FROM users ORDER BY id')
     abstract findAll: () => Promise<UserRow[]>;
 
     @Query(
-        'INSERT INTO users (name, email) VALUES (:name, :email) RETURNING *',
+        'SELECT id, name, email, "passwordHash" FROM users u WHERE u.email = :email',
         {single: true}
     )
-    abstract create: (name: string, email: string) => Promise<UserRow | null>;
+    abstract findByEmail: (email: string) => Promise<UserRow | null>;
+
+    @Query(
+        'INSERT INTO users (name, email, "passwordHash") VALUES (:name, :email, :passwordHash) RETURNING id, name, email, "passwordHash"',
+        {single: true}
+    )
+    abstract create: (name: string, email: string, passwordHash: string) => Promise<UserRow | null>;
+
 }

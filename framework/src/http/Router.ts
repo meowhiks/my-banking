@@ -1,5 +1,5 @@
 import { EndpointRegistry, RouteDefinition } from './EndpointRegistry.js';
-import { Request, RouteParams } from './Request.js';
+import { RequestEntity, RouteParams } from './RequestEntity.js';
 import { ResponseEntity } from './ResponseEntity.js';
 
 interface CompiledRoute {
@@ -37,7 +37,7 @@ export class Router {
      * Ищет подходящий маршрут, вызывает хендлер и возвращает его ResponseEntity.
      * Если маршрут не найден — возвращает null.
      */
-    public async handle(req: Request): Promise<ResponseEntity | null> {
+    public async handle(req: RequestEntity): Promise<ResponseEntity | null> {
         for (const route of this.compiled) {
             if (route.definition.method !== req.method) continue;
 

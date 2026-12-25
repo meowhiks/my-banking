@@ -1,5 +1,5 @@
 import { EndpointRegistry } from '../http/EndpointRegistry.js';
-import { Request } from '../http/Request.js';
+import { RequestEntity } from '../http/RequestEntity.js';
 import { ResponseEntity } from '../http/ResponseEntity.js';
 
 export interface HealthChecks {
@@ -20,14 +20,14 @@ export function registerHealthRoutes(
     registry: EndpointRegistry,
     checks: HealthChecks
 ): void {
-    registry.get('/health/live', async (_req: Request) => {
+    registry.get('/health/live', async (_req: RequestEntity) => {
         if (!checks.isLive()) {
             return ResponseEntity.status(503).json({ status: 'down' });
         }
         return ResponseEntity.json({ status: 'ok' });
     });
 
-    registry.get('/health/ready', async (_req: Request) => {
+    registry.get('/health/ready', async (_req: RequestEntity) => {
         if (!checks.isAcceptingTraffic()) {
             return ResponseEntity.status(503).json({
                 status: 'not_ready',

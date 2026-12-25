@@ -26,6 +26,10 @@ export class ResponseEntity {
         return this;
     }
 
+    public getHeader(name: string): string | string[] | undefined {
+        return this.headers[name];
+    }
+
     /**
      * Queue Set-Cookie. Empty value clears the cookie (Max-Age=0).
      * Names never passed here are left unchanged in the browser.

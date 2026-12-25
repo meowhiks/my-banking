@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { runPipeline } from './pipeline.js';
-import { Request } from './Request.js';
+import { RequestEntity } from './RequestEntity.js';
 import { ResponseEntity } from './ResponseEntity.js';
 import http from 'node:http';
 
-function fakeRequest(): Request {
+function fakeRequest(): RequestEntity {
     const raw = {
         method: 'GET',
         url: '/x',
@@ -14,7 +14,7 @@ function fakeRequest(): Request {
             return this;
         },
     } as unknown as http.IncomingMessage;
-    return new Request(raw, 'http://localhost');
+    return new RequestEntity(raw, 'http://localhost');
 }
 
 describe('runPipeline', () => {

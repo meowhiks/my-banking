@@ -1,4 +1,4 @@
-import { Request } from './Request.js';
+import { RequestEntity } from './RequestEntity.js';
 
 /**
  * Intended only for per-request authentication: validate credentials / JWT,
@@ -7,5 +7,5 @@ import { Request } from './Request.js';
  * At most one subclass may exist in the application.
  */
 export abstract class AuthenticationProvider {
-    abstract authenticate(request: Request): void | Promise<void>;
+    abstract authenticate(request: RequestEntity): void | Promise<void>;
 }

@@ -1,6 +1,6 @@
 # Устройство фреймворка (для автора ядра)
 
-Где и как реализовано поведение. Ориентир при доработке `framework/src`.
+Ориентир при доработке `framework/src`. Для API приложения см. [USAGE.md](./USAGE.md).
 
 ---
 
@@ -8,35 +8,32 @@
 
 ```text
 framework/src/
-  index.ts                      # публичный API
+  index.ts
   types/config.types.ts
-  config/
-    ConfigLoader.ts             # application.json + profile + env
-    validateConfig.ts
+  config/ConfigLoader.ts, validateConfig.ts
   core/
-    Framework.ts                # жизненный цикл, HTTP, auth, tests, shutdown
-    Container.ts                # DI + детект циклов
-    Scanner.ts                  # обход файлов, регистрация
-    RequestContext.ts           # ALS: requestId / path / method
+    Framework.ts          # start / runTests / HTTP / shutdown
+    Container.ts          # DI + циклы
+    Scanner.ts
+    RequestContext.ts     # ALS: requestId, path, method
   decorators/
-    di.decorators.ts            # @Component, @Repository
-    query.decorator.ts          # @Query
-    test.decorators.ts          # @Test, @BeforeEach, @AfterEach
+    di.decorators.ts      # @Component, @Repository
+    query.decorator.ts
+    test.decorators.ts
     transactional.decorator.ts
   db/
-    Database.ts                 # pg Pool / node:sqlite
-    RepositoryBinder.ts         # proxy + disabled stubs
-    query.utils.ts              # :named → $n / ?
-    TransactionManager.ts
-  testing/
-    TestRunner.ts
+    Database.ts           # pg | node:sqlite
+    RepositoryBinder.ts   # @Query proxy + disabled stubs
+    query.utils.ts
+    TransactionManager.ts # только postgres
+  testing/TestRunner.ts
   http/
-    Request.ts / ResponseEntity.ts / cookies.ts
-    EndpointRegistry.ts / Router.ts / RouteConfigurer.ts
+    RequestEntity.ts, ResponseEntity.ts, cookies.ts
+    EndpointRegistry, Router, RouteConfigurer
     exceptions.ts
     AuthenticationProvider.ts
-    Application.ts              # ALS: cookies + JWT claims
-    pipeline.ts / cors.ts / ProblemDetail.ts
+    Application.ts        # ALS: cookies + claims
+    pipeline, cors, ProblemDetail
   health/HealthRoutes.ts
   observability/Logger.ts
 ```
@@ -48,113 +45,81 @@ framework/src/
 ### `start`
 
 1. ConfigLoader + validateConfig + merge defaults  
-2. `bootstrap`: Scanner → DB (или disabled stubs) → TransactionManager (только postgres)  
-3. `registerExceptionControllers`  
-4. `registerAuthenticationProvider` (0 или 1)  
-5. `registerEndpoints` (+ health)  
-6. `listen`; `EADDRINUSE` → error log + `process.exit(1)`  
-7. SIGTERM/SIGINT → drain → close server → `database.close`
+2. `bootstrap`: Scanner → connect **или** disabled repo stubs → TransactionManager (postgres only)  
+3. ExceptionControllers  
+4. AuthenticationProvider (0 или 1; иначе throw)  
+5. Endpoints + health  
+6. `listen`; `EADDRINUSE` → log + exit  
+7. SIGTERM/SIGINT → drain → close → `database.close`
 
 ### `runTests`
 
-`bootstrap` → `TestRunner.run` → `database.close`. HTTP не поднимается.
+`bootstrap` → `TestRunner.run` → `database.close`. **Без** HTTP listen.
 
 ### Запрос
 
 ```text
 IncomingMessage
-  RequestContext.run (requestId)
-    Request.from (+ cookies)
+  RequestContext.run
+    RequestEntity.from
     CORS preflight?
-    ApplicationContext.run (cookies Map, claims Map)
+    ApplicationContext.run
       AuthenticationProvider.authenticate?
-      runPipeline → Router / 404 problem
-    applyCors, X-Request-Id, commit
-    optional logging.requests
-
-catch:
-  ExceptionResolver / HttpProblemError / 500 problem
-  commit
+      pipeline → Router / 404
+    commit (+ X-Request-Id, optional logging.requests)
+  catch → ExceptionResolver | HttpProblemError | 500
 ```
 
-Два ALS намеренно разделены: `RequestContext` — observability; `Application` — cookies/JWT для хендлеров.
-
----
-
-## Конфигурация
-
-[`config/ConfigLoader.ts`](../src/config/ConfigLoader.ts)
-
-- Корень: каталог с `package.json`
-- Base: `application.json`
-- Profile: `FRAMEWORK_PROFILE` или `NODE_ENV=test` → `application-{profile}.json` (deep merge)
-- Env overrides (`PORT`, `DB_*`, `LOG_*`, `TRUST_PROXY`)
-- Defaults в `Framework.mergeConfig`
+Два ALS: `RequestContext` (observability) и `Application` (cookies/JWT).  
+`AuthenticationProvider` — один инстанс на процесс; store на запрос в ALS.
 
 ---
 
 ## Scanner
 
-Регистрирует экспорт, если:
-
-- metadata `@Component` / `@Repository`, **или**
-- `extends RouteConfigurer` / `ExceptionController` / `AuthenticationProvider`
+Регистрирует: `@Component` / `@Repository`, либо `extends RouteConfigurer | ExceptionController | AuthenticationProvider`.
 
 Пропуски: `node_modules`, `dist`, dot-dirs, entrypoint, `main.ts`/`main.js`, `*-runner.ts`/`*-runner.js`.
 
 ---
 
-## DI — Container
+## DI
 
-- Цикл конструкторов → throw `Circular dependency detected`
-- Репозитории заранее через `registerInstance` (proxy или disabled stub)
-
----
-
-## Репозитории и БД
-
-- `Database.connect`: postgres (`pg`) или sqlite (`node:sqlite`)
-- `RepositoryBinder.createInstance` / `createDisabledInstance`
-- SQL dialect: `$n` vs `?`
-- `@Transactional` только при postgres `TransactionManager`
+- `design:paramtypes` + `emitDecoratorMetadata` (без этого при `tsx` deps часто `undefined`).
+- Репозитории: `registerInstance` proxy до resolve сервисов.
+- Цикл конструкторов → throw.
 
 ---
 
-## Auth / Application
+## БД / @Query
 
-- Ровно один `AuthenticationProvider` (иначе throw на старте)
-- `Application.cookies.get` → `null` если нет
-- `Application.user.jwt.claims.get` → throw `RequestContextError`, если claim отсутствует
-- Контекст живёт только внутри `ApplicationContext.run`
+- `Database.connect` → postgres pool или sqlite `DatabaseSync` (WAL на файле).
+- Нет Migrator в ядре: схема — ответственность приложения.
+- Disabled DB → `createDisabledInstance` (методы бросают).
+- `@Transactional` только с postgres `TransactionManager`.
 
 ---
 
 ## HTTP / ошибки / health
 
-- Handler → `ResponseEntity`; `setCookie('')` → clear (`Max-Age=0`)
-- ExceptionResolver: наиболее специфичный `instanceof`
-- Health: live / ready; ready пингует БД, если `db.status === 'enable'`
+- Handler → `ResponseEntity` (`setCookie('')` → Max-Age=0; `getHeader` для отладки/тестов).
+- ExceptionResolver: самый специфичный `instanceof`; иначе HttpProblemError.status или 500.
+- Health live / ready; ready + ping при `db.enable`.
 
 ---
 
 ## Тесты
 
-`@Test` / `@BeforeEach` / `@AfterEach` на `@Component`-классах.  
-`TestRunner` резолвит инстанс из Container и гоняет хуки на каждый тест.
-
----
-
-## Публичный API
-
-См. [`index.ts`](../src/index.ts). Внутренние: Scanner, RepositoryBinder, ExceptionResolver, ConfigLoader, ApplicationContext, TestRunner.
+`TestRunner`: все `@Component` с `@Test`; на каждый тест — BeforeEach → Test → AfterEach.  
+Инстанс один на класс (из Container).
 
 ---
 
 ## Инварианты
 
 1. ESM + NodeNext, импорты с `.js`  
-2. Decorators + `emitDecoratorMetadata`  
-3. Handlers / exception handlers возвращают `ResponseEntity`  
-4. При `db.enable` без connect — нет listen  
-5. Циклы DI — явный fail  
-6. Не больше одного AuthenticationProvider  
+2. Decorators + `emitDecoratorMetadata` для DI  
+3. Handlers возвращают `ResponseEntity`  
+4. `db.enable` без connect → нет listen / runTests падает  
+5. ≤ 1 AuthenticationProvider  
+6. Request-scoped данные auth только через `Application` / ALS, не поля провайдера  

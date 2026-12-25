@@ -1,12 +1,12 @@
 import { CorsConfig } from '../types/config.types.js';
-import { Request } from './Request.js';
+import { RequestEntity } from './RequestEntity.js';
 import { ResponseEntity } from './ResponseEntity.js';
 
 const DEFAULT_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 const DEFAULT_HEADERS = ['Content-Type', 'Authorization', 'X-Request-Id'];
 
 export function applyCors(
-    req: Request,
+    req: RequestEntity,
     response: ResponseEntity,
     cors?: CorsConfig
 ): ResponseEntity {
@@ -27,7 +27,7 @@ export function applyCors(
 }
 
 export function handleCorsPreflight(
-    req: Request,
+    req: RequestEntity,
     cors?: CorsConfig
 ): ResponseEntity | null {
     if (req.method !== 'OPTIONS' || !cors?.origins?.length) {

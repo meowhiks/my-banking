@@ -13,7 +13,7 @@ import { TransactionManager } from '../db/TransactionManager.js';
 import { bindTransactionManager } from '../decorators/transactional.decorator.js';
 import { EndpointRegistry } from '../http/EndpointRegistry.js';
 import { Router } from '../http/Router.js';
-import { Request } from '../http/Request.js';
+import { RequestEntity } from '../http/RequestEntity.js';
 import { ResponseEntity } from '../http/ResponseEntity.js';
 import { RouteConfigurer } from '../http/RouteConfigurer.js';
 import {
@@ -217,9 +217,9 @@ export abstract class Framework {
         const log = this.logger.child({ requestId: store.requestId });
 
         await RequestContext.run(store, async () => {
-            let request: Request | null = null;
+            let request: RequestEntity | null = null;
             try {
-                request = await Request.from(incoming, baseUrl, {
+                request = await RequestEntity.from(incoming, baseUrl, {
                     bodyLimitBytes: this.config.bodyLimitBytes,
                 });
                 store.path = request.path;

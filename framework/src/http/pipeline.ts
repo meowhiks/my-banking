@@ -1,17 +1,17 @@
-import { Request } from './Request.js';
+import { RequestEntity } from './RequestEntity.js';
 import { ResponseEntity } from './ResponseEntity.js';
 
 export type Middleware = (
-    req: Request,
+    req: RequestEntity,
     next: () => Promise<ResponseEntity>
 ) => Promise<ResponseEntity> | ResponseEntity;
 
 export type Guard = (
-    req: Request
+    req: RequestEntity
 ) => Promise<ResponseEntity | void> | ResponseEntity | void;
 
 export type Interceptor = (
-    req: Request,
+    req: RequestEntity,
     next: () => Promise<ResponseEntity>
 ) => Promise<ResponseEntity> | ResponseEntity;
 
@@ -19,7 +19,7 @@ export type Interceptor = (
  * Собирает цепочку: middleware снаружи → guards → interceptors → handler.
  */
 export async function runPipeline(options: {
-    req: Request;
+    req: RequestEntity;
     middlewares: Middleware[];
     guards: Guard[];
     interceptors: Interceptor[];
